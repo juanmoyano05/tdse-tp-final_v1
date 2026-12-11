@@ -35,6 +35,7 @@
 /********************** inclusions *******************************************/
 /* Project includes */
 #include "main.h"
+#include <stddef.h>
 
 /* Demo includes */
 #include "logger.h"
@@ -81,6 +82,40 @@ const char *p_task_system__ 	= "(Update by Time Code, period = 1mS)";
 task_system_mode_t g_task_system_mode;
 
 /********************** private functions definition  ************************/
+
+// Writes (7 bytes, no null terminator) into dst
+static void write_val(char *dst, char label, float val) {
+    // Catch negative values and NaN safely
+    if (!(val >= 0.0f)) val = 0.0f;
+    if (val > 999.9f) val = 999.9f;
+
+    // Scale by 10 and round to the nearest tenth (0 to 9999)
+    int scaled = (int)(val * 10.0f + 0.5f);
+    if (scaled > 9999) scaled = 9999;
+
+    dst[0] = label;
+    dst[1] = ':';
+    dst[2] = '0' + (char)(scaled / 1000);        // Hundreds
+    dst[3] = '0' + (char)((scaled / 100) % 10);  // Tens
+    dst[4] = '0' + (char)((scaled / 10) % 10);   // Ones
+    dst[5] = '.';
+    dst[6] = '0' + (char)(scaled % 10);          // Tenths
+}
+
+void prepare_buffer(char *buf, int buf_len, float temp, float hum, float co2, float gas) {
+    // Total output is 28 chars + 1 null terminator = 29 bytes
+    if (buf == NULL || buf_len < 29) {
+        if (buf != NULL && buf_len > 0) buf[0] = '\0';
+        return;
+    }
+
+    write_val(buf + 0,  'T', temp);
+    write_val(buf + 7,  'H', hum);
+    write_val(buf + 14, 'C', co2);
+    write_val(buf + 21, 'G', gas);
+    buf[28] = '\0';
+}
+
 
 /********************** external functions definition ************************/
 void task_system_init(void *parameters)
@@ -212,22 +247,37 @@ void task_system_normal_statechart(void)
 
 					p_task_system_dta->gas = (((float)(*data))/3300) * 100;
 				} else if ( EV_SYS_SENSOR_ERROR == p_task_system_dta->event.id ) {
+					p_task_system_dta->flag = false;
 					task_system_set_mode(FALLA);
 				} else if ( EV_SYS_BLUETOOTH_CONNECT == p_task_system_dta->event.id ) {
+					p_task_system_dta->flag = false;
 					p_task_system_dta->ble_connected = true;
 					put_event_task_hm10(EV_ACT_HM10_CONNECTION_START, ID_ACT_HM10, NULL);
 				} else if ( EV_SYS_BLUETOOTH_DISCONNECT == p_task_system_dta->event.id ) {
+					p_task_system_dta->flag = false;
 					p_task_system_dta->ble_connected = false;
 					put_event_task_hm10(EV_ACT_HM10_CONNECTION_END, ID_ACT_HM10, NULL);
+				} else if ( EV_SYS_BLUETOOTH_RX == p_task_system_dta->event.id) {
+					p_task_system_dta->flag = false;
+
+					/* TODO: PARSE commands*/
+					LOGGER_LOG("DATA BLE");
 				}
 			}
 			if ( p_task_system_dta->tick == 0 ) {
-				//TODO: send to actuator
 				if ( p_task_system_dta->ble_connected ) {
 					LOGGER_LOG("TEMP: %d\n", (int)(p_task_system_dta->temperatura) );
 					LOGGER_LOG("HUME: %d\n", (int)(p_task_system_dta->humedad) );
 					LOGGER_LOG("CO2 : %d%s\n", (int)(p_task_system_dta->co2), "%%");
 					LOGGER_LOG("GAS : %d%s\n\n", (int)(p_task_system_dta->gas), "%%");
+
+					prepare_buffer( &(p_task_system_dta->tx_buf[0]), sizeof(p_task_system_dta->tx_buf),
+									p_task_system_dta->temperatura,
+									p_task_system_dta->humedad,
+									p_task_system_dta->co2,
+									p_task_system_dta->gas);
+
+					put_event_task_hm10(EV_ACT_HM10_SEND_DATA, ID_ACT_HM10, &(p_task_system_dta->tx_buf[0]));
 				}
 				p_task_system_dta->tick = p_task_system_dta->period_actuator_tx;
 			}

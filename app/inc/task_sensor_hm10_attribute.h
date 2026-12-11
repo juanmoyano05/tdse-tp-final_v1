@@ -41,8 +41,12 @@ extern "C" {
 #endif
 
 /********************** inclusions *******************************************/
+#include "hm10.h"
 
 /********************** macros ***********************************************/
+// state pin is square wave with 50% duty cycle when disconnected
+#define HM10_SENSOR_STATE_PIN_WAIT_CONNECT HM10_STATE_PIN_PERIOD/2+100
+#define HM10_SENSOR_STATE_PIN_WAIT_DISCCONECT HM10_STATE_PIN_PERIOD+100
 
 /********************** typedef **********************************************/
 /* Events to excite Task Sensor */
@@ -54,6 +58,8 @@ typedef enum task_sensor_hm10_ev { EV_SENSOR_HM10_IDLE,
 /* States of Task Sensor */
 typedef enum task_sensor_hm10_st {ST_SENSOR_HM10_IDLE,
 								ST_SENSOR_HM10_WAITING_CONNECTION,
+								ST_SENSOR_HM10_VERIFY_CONNECTION,
+								ST_SENSOR_HM10_VERIFY_DISCONNECT,
 								ST_SENSOR_HM10_WAITING_DATA } task_sensor_hm10_st_t;
 
 /* Identifier of Task Sensor */
@@ -73,6 +79,7 @@ typedef struct
 {
 	task_sensor_hm10_st_t	state;
 	task_sensor_hm10_ev_t	event;
+	uint32_t 				tick;
 } task_sensor_hm10_dta_t;
 
 /********************** external data declaration ****************************/

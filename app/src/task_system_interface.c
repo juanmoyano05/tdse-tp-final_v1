@@ -87,10 +87,8 @@ void put_event_task_system(task_system_ev_id_t event, void *data)
 {
 	event_task_system_queue.count++;
 	event_task_system_queue.queue[event_task_system_queue.head].id = event;
+	event_task_system_queue.queue[event_task_system_queue.head].data = data;
 
-	if ( data != NULL ) {
-		event_task_system_queue.queue[event_task_system_queue.head].data = data;
-	}
 	event_task_system_queue.head++;
 	if (QUEUE_LENGTH == event_task_system_queue.head)
 		event_task_system_queue.head = 0;
@@ -102,9 +100,9 @@ task_system_ev_t get_event_task_system(void)
 
 	event_task_system_queue.count--;
 	event = event_task_system_queue.queue[event_task_system_queue.tail];
-	event_task_system_queue.queue[event_task_system_queue.tail++].id = EMPTY;
-	event_task_system_queue.queue[event_task_system_queue.tail++].data = NULL;
-
+	event_task_system_queue.queue[event_task_system_queue.tail].id = EMPTY;
+	event_task_system_queue.queue[event_task_system_queue.tail].data = NULL;
+	event_task_system_queue.tail++;
 
 	if (QUEUE_LENGTH == event_task_system_queue.tail)
 		event_task_system_queue.tail = 0;

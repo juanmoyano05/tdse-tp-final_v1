@@ -4,8 +4,10 @@
 #include "main.h"
 #include <stdbool.h>
 
-#define HM10_BUFFER_LEN_TX 16
+#define HM10_BUFFER_LEN_TX 32
 #define HM10_BUFFER_LEN_RX 16
+#define HM10_COMMAND_LEN_RX 8
+#define HM10_STATE_PIN_PERIOD 2000
 
 typedef enum {
 	HM10_OK, HM10_ERROR
@@ -18,6 +20,7 @@ typedef struct {
 	volatile bool 		transmit_complete;
 	volatile bool 		receive_complete;
 	volatile bool 		error;
+	volatile uint8_t    rx_bytes_received;
 	GPIO_TypeDef *		cs_gpio_port;
 	uint16_t			cs_pin;
 	GPIO_PinState		cs_signal_active;
@@ -30,6 +33,7 @@ void 			 HM10_Init(	HM10_handle_t 	    *handle,
 							uint16_t 	         cs_pin,
 							GPIO_PinState 		 cs_signal_active);
 HM10_response_t  HM10_SendData(HM10_handle_t *handle, char *tx_buf);
+HM10_response_t  HM10_Start_Receive(HM10_handle_t *handle);
 void			 HM10_Abort(HM10_handle_t *handle);
 
 

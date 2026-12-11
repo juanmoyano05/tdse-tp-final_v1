@@ -66,6 +66,7 @@ void put_event_task_hm10(task_actuator_hm10_ev_t event, task_actuator_hm10_id_t 
 
 	p_task_actuator_dta->event 	 = event;
 	p_task_actuator_dta->flag 	 = true;
+
 	if ( tx_buf != NULL )
 		p_task_actuator_dta->data_tx = tx_buf;
 }

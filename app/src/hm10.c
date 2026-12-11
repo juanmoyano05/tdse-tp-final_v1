@@ -19,6 +19,7 @@ void HM10_Init(HM10_handle_t *handle, UART_HandleTypeDef *huart, GPIO_TypeDef *c
 	handle->transmit_complete = false;
 	handle->cs_gpio_port = cs_port;
 	handle->cs_pin = cs_pin;
+	handle->rx_bytes_received = 0;
 	handle->cs_signal_active = cs_signal_active;
 }
 
@@ -28,12 +29,22 @@ HM10_response_t HM10_SendData(HM10_handle_t *handle, char *tx_buf)
 	handle->error             = false;
 
 	memcpy( handle->tx_buf, tx_buf, HM10_BUFFER_LEN_TX);
-	if ( HAL_UART_Transmit_IT( handle->huart, (uint8_t*)handle->tx_buf, HM10_BUFFER_LEN_TX) != HAL_OK ) {
+	if ( HAL_UART_Transmit_IT( handle->huart, (uint8_t*)(&(handle->tx_buf[0])), HM10_BUFFER_LEN_TX) != HAL_OK ) {
 		return HM10_ERROR;
 	}
 	return HM10_OK;
 }
 
+HM10_response_t HM10_Start_Receive(HM10_handle_t *handle) {
+	if ( handle->rx_bytes_received != 0 ) {
+		return HM10_ERROR;
+	}
+	handle->rx_bytes_received = 0;
+	if ( HAL_UART_Receive_IT( handle->huart, &(handle->rx_buf[0]), 1 ) != HAL_OK) {
+		return HM10_ERROR;
+	}
+	return HM10_OK;
+}
 
 void HM10_Abort(HM10_handle_t *handle) {
 	HAL_UART_Abort_IT(handle->huart);
@@ -47,10 +58,14 @@ void HM10_TxCpltCallback(UART_HandleTypeDef *huart, HM10_handle_t *handle) {
 }
 
 void HM10_RxCpltCallback(UART_HandleTypeDef *huart, HM10_handle_t *handle) {
-    if ( huart == handle->huart ) { // is called when receive one byte (?)
-    	handle->receive_complete = true;
-    	// TODO: see this:
-    	// HAL_UART_Receive_IT() // rearmar la interrupcion para recibir el siguiente byte
+    if ( huart == handle->huart ) { // is called when receive one byte
+    	if ( ++handle->rx_bytes_received == HM10_COMMAND_LEN_RX ) {
+    		handle->rx_bytes_received = 0;
+        	handle->receive_complete = true;
+    	} else {
+    		// rearmar la interrupcion para el proximo byte
+    		HAL_UART_Receive_IT( handle->huart, &(handle->rx_buf[handle->rx_bytes_received-1]), 1 );
+    	}
     }
 }
 

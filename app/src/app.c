@@ -145,7 +145,7 @@ void app_update(void)
 
 	/* Protect shared resource */
 	__asm("CPSID i");	/* disable interrupts */
-    if (ZERO < g_app_tick_cnt)
+     if (ZERO < g_app_tick_cnt)
     {
 		/* Update Tick Counter */
     	g_app_tick_cnt--;

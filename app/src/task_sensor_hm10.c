@@ -56,7 +56,7 @@
 
 /********************** external data declaration ****************************/
 HM10_handle_t g_hHM10;
-extern UART_HandleTypeDef huart2;
+extern UART_HandleTypeDef huart1;
 
 /********************** internal data declaration ****************************/
 const task_sensor_hm10_cfg_t task_sensor_hm10_cfg_list[] = {
@@ -100,10 +100,11 @@ void task_sensor_hm10_init(void *parameters)
 		state = ST_SENSOR_HM10_IDLE;
 		event = EV_SENSOR_HM10_IDLE;
 
-		p_task_sensor_hm10_dta->state 	  = state;
-		p_task_sensor_hm10_dta->event 	  = event;
+		p_task_sensor_hm10_dta->state = state;
+		p_task_sensor_hm10_dta->event = event;
+		p_task_sensor_hm10_dta->tick  = HM10_SENSOR_STATE_PIN_WAIT_CONNECT;
 
-		HM10_Init( &g_hHM10, &huart2, p_task_sensor_hm10_cfg->cs_gpio_port, p_task_sensor_hm10_cfg->cs_pin, p_task_sensor_hm10_cfg->cs_signal_active);
+		HM10_Init( &g_hHM10, &huart1, p_task_sensor_hm10_cfg->cs_gpio_port, p_task_sensor_hm10_cfg->cs_pin, p_task_sensor_hm10_cfg->cs_signal_active);
 
 		LOGGER_INFO(" ");
 		LOGGER_INFO("   %s = %lu   %s = %lu   %s = %lu",
@@ -151,19 +152,48 @@ void task_sensor_hm10_statechart(uint32_t index)
 
 		case ST_SENSOR_HM10_WAITING_CONNECTION:
 			if (p_task_sensor_hm10_dta->event == EV_SENSOR_HM10_STATE_ACTIVE ) {
-				p_task_sensor_hm10_dta->state = ST_SENSOR_HM10_WAITING_DATA;
-				put_event_task_system(EV_SYS_BLUETOOTH_CONNECT, NULL);
+				p_task_sensor_hm10_dta->state = ST_SENSOR_HM10_VERIFY_CONNECTION;
+				p_task_sensor_hm10_dta->tick = HM10_SENSOR_STATE_PIN_WAIT_CONNECT;
+			}
+			break;
+
+		case ST_SENSOR_HM10_VERIFY_CONNECTION:
+
+			if ( p_task_sensor_hm10_dta->tick-- == 0 ) {
+				if (p_task_sensor_hm10_dta->event == EV_SENSOR_HM10_STATE_INACTIVE ) { // is disconnected
+					p_task_sensor_hm10_dta->state = ST_SENSOR_HM10_WAITING_CONNECTION;
+				} else if (p_task_sensor_hm10_dta->event == EV_SENSOR_HM10_STATE_ACTIVE) { // verified connected
+					p_task_sensor_hm10_dta->state = ST_SENSOR_HM10_WAITING_DATA;
+					HM10_Start_Receive(p_task_sensor_hm10_cfg->handle);
+					put_event_task_system(EV_SYS_BLUETOOTH_CONNECT, NULL);
+				}
+			}
+			break;
+		case ST_SENSOR_HM10_VERIFY_DISCONNECT:
+
+			if ( p_task_sensor_hm10_dta->tick-- == 0 ) {
+				if (p_task_sensor_hm10_dta->event == EV_SENSOR_HM10_STATE_INACTIVE ) {
+					p_task_sensor_hm10_dta->state = ST_SENSOR_HM10_WAITING_CONNECTION;
+					put_event_task_system(EV_SYS_BLUETOOTH_DISCONNECT, NULL);
+				} else if (p_task_sensor_hm10_dta->event == EV_SENSOR_HM10_STATE_ACTIVE) { // not disconnected
+					p_task_sensor_hm10_dta->state = ST_SENSOR_HM10_WAITING_DATA;
+				}
 			}
 			break;
 
 		case ST_SENSOR_HM10_WAITING_DATA:
-
-			if (p_task_sensor_hm10_dta->event == EV_SENSOR_HM10_STATE_INACTIVE ) {
-				p_task_sensor_hm10_dta->state = ST_SENSOR_HM10_WAITING_CONNECTION;
-				put_event_task_system(EV_SYS_BLUETOOTH_DISCONNECT, NULL);
+			// checks connection
+			if (p_task_sensor_hm10_dta->event == EV_SENSOR_HM10_STATE_INACTIVE) {
+				p_task_sensor_hm10_dta->state = ST_SENSOR_HM10_VERIFY_DISCONNECT;
+				p_task_sensor_hm10_dta->tick  = HM10_SENSOR_STATE_PIN_WAIT_DISCCONECT;
 			}
-			/*  TODO: receive data */
 
+			if ( p_task_sensor_hm10_cfg->handle->receive_complete ) {
+				LOGGER_LOG("Received some data from HM10 (from sensor)");
+				put_event_task_system(EV_SYS_BLUETOOTH_RX, &(p_task_sensor_hm10_cfg->handle->rx_buf[0]) );
+				p_task_sensor_hm10_cfg->handle->receive_complete = false;
+				HM10_Start_Receive(p_task_sensor_hm10_cfg->handle);
+			}
 			break;
 
 		default:

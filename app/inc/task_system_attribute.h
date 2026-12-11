@@ -41,11 +41,13 @@ extern "C" {
 #endif
 
 /********************** inclusions *******************************************/
+#include "hm10.h"
 
 /********************** macros ***********************************************/
 #define SYSTEM_DEFAULT_PERIOD 2000
 #define SYSTEM_DEFAULT_UMBRAL 50
 #define SYSTEM_DEFAULT_CONTROL_VAR gas
+#define SYSTEM_TX_BUF_LEN HM10_BUFFER_LEN_TX
 
 /********************** typedef **********************************************/
 /* Events to excite Task System */
@@ -55,7 +57,8 @@ typedef enum task_system_ev_id {EV_SYS_IDLE,
 							 EV_SYS_CO2_INFO,
 							 EV_SYS_SENSOR_ERROR,
 							 EV_SYS_BLUETOOTH_CONNECT,
-							 EV_SYS_BLUETOOTH_DISCONNECT
+							 EV_SYS_BLUETOOTH_DISCONNECT,
+							 EV_SYS_BLUETOOTH_RX
 							 } task_system_ev_id_t;
 typedef struct task_system_ev {
 	task_system_ev_id_t id;
@@ -86,6 +89,8 @@ typedef struct
 	float				humedad;
 	float				gas;
 	float	 			co2;
+
+	char 				tx_buf[SYSTEM_TX_BUF_LEN];
 } task_system_dta_t;
 
 /********************** external data declaration ****************************/
