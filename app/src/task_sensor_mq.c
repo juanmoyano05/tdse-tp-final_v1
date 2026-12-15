@@ -54,7 +54,7 @@
 
 #define TICK_MAX 1000
 #define RAFAGA_COUNT 10
-#define SENSOR_MQ_NOISE_LVL 50
+#define SENSOR_MQ_NOISE_LVL 10
 
 /********************** external data declaration ****************************/
 extern volatile bool 		g_adc1_b_trig_new_conversion;
@@ -175,6 +175,9 @@ void task_sensor_mq_statechart(uint32_t index)
 				break;
 
 			case ST_SENSOR_MQ_SENSING:
+
+				// TODO: calibracion de MQs
+				// TODO: ver si hay alguna condicion de error (MQs)
 
 				bool b_done = false;
 
