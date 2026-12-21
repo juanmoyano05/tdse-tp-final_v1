@@ -31,6 +31,8 @@ void SHT30_Init(SHT30_handle_t *handle, I2C_HandleTypeDef *hi2c) {
 	handle->error = false;
 	handle->tx_buf[0] = SHT30_CMD_MSB;
 	handle->tx_buf[1] = SHT30_CMD_LSB;
+	handle->valor.humedad_relativa = 0;
+	handle->valor.temperatura = 0;
 }
 
 SHT30_response_t SHT30_StartMeasurement(SHT30_handle_t *handle) {
@@ -64,6 +66,7 @@ SHT30_response_t SHT30_GetData(SHT30_handle_t *handle, SHT30_data_t *out_data) {
 		// Fórmulas oficiales del datasheet
 		out_data->temperatura 	 = -45.0f + 175.0f * ((float)raw_temp / 65535.0f);
 		out_data->humedad_relativa = 100.0f * ((float)raw_hum / 65535.0f);
+		handle->valor = *out_data;
 
 		return SHT30_OK;
 	} else {

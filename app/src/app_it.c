@@ -44,6 +44,7 @@
 #include "board.h"
 #include "sht30.h"
 #include "hm10.h"
+#include "mq.h"
 
 #include "task_sensor_mq_attribute.h"
 #include "task_sensor_sht30_attribute.h"
@@ -57,22 +58,15 @@
 /********************** internal data definition *****************************/
 
 /********************** external data declaration ****************************/
+volatile uint32_t g_app_tick_cnt;
+
 
 /* I2C vars */
-volatile uint32_t g_app_tick_cnt;
 extern I2C_HandleTypeDef hi2c1;
 
 /* ADC vars */
-// MQ 4
-volatile uint32_t 		 g_adc1_vector_leido[RAFAGA_COUNT];
-volatile uint32_t 		 g_adc1_sample_idx;
-volatile bool 	  		 g_adc1_b_trig_new_conversion;
-extern ADC_HandleTypeDef hadc1;
-// MQ 135
-volatile uint32_t 		 g_adc2_vector_leido[RAFAGA_COUNT];
-volatile uint32_t 		 g_adc2_sample_idx;
-volatile bool 	  		 g_adc2_b_trig_new_conversion;
-extern ADC_HandleTypeDef hadc2;
+extern MQ_handle_t hmq4;
+extern MQ_handle_t hmq135;
 
 /* USART vars */
 extern HM10_handle_t g_hHM10;
@@ -110,7 +104,13 @@ void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
 
 /* ADC callback */
 void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef* hadc) {
+	if ( hadc == hmq4.hadc ) {
+		MQ_ConvCpltCallback(&hmq4);
+	} else if ( hadc == hmq135.hadc ) {
+		MQ_ConvCpltCallback(&hmq135);
+	}
 
+	/*
 	if ( hadc == &hadc1 ) {
 		uint32_t valor = HAL_ADC_GetValue(&hadc1);
 		g_adc1_vector_leido[g_adc1_sample_idx++] = valor;
@@ -123,9 +123,15 @@ void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef* hadc) {
 		if (g_adc2_sample_idx<RAFAGA_COUNT) {
 			g_adc2_b_trig_new_conversion = true;
 		}
+	}*/
+}
+void HAL_ADC_ErrorCallback(ADC_HandleTypeDef* hadc) {
+	if ( hadc == hmq4.hadc ) {
+		MQ_ErrorCallback(&hmq4);
+	} else if ( hadc == hmq135.hadc ) {
+		MQ_ErrorCallback(&hmq135);
 	}
 }
-
 
 /* I2C callbacks */
 void HAL_I2C_MasterTxCpltCallback(I2C_HandleTypeDef *hi2c) { // transmit complete

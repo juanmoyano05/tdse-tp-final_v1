@@ -41,9 +41,11 @@ extern "C" {
 #endif
 
 /********************** inclusions *******************************************/
+#include "mq.h"
 
 /********************** macros ***********************************************/
-#define RAFAGA_COUNT 10
+#define AVERAGE_COUNT 10
+#define WAIT_HEAT 60*1000
 
 /********************** typedef **********************************************/
 /* Events to excite Task Sensor */
@@ -51,6 +53,7 @@ typedef enum task_sensor_mq_ev { EV_SENSOR_MQ_IDLE } task_sensor_mq_ev_t;
 
 /* States of Task Sensor */
 typedef enum task_sensor_mq_st {ST_SENSOR_MQ_IDLE,
+								ST_SENSOR_MQ_WAIT_HEAT,
 								ST_SENSOR_MQ_WAITING,
 								ST_SENSOR_MQ_SENSING
 	} task_sensor_mq_st_t;
@@ -64,6 +67,7 @@ typedef struct
 {
 	task_sensor_mq_id_t	identifier;
 	ADC_HandleTypeDef   *hadc;
+	MQ_handle_t			*hmq;
 	uint32_t			tick_max;
 } task_sensor_mq_cfg_t;
 
@@ -72,10 +76,10 @@ typedef struct
 	uint32_t			tick;
 	task_sensor_mq_st_t	state;
 	task_sensor_mq_ev_t	event;
-	uint32_t			valor_leido;
-	volatile bool       *b_trig_new_conversion;
-	volatile uint32_t	*vector_leido;
-	volatile uint32_t	*sample_idx;
+
+	float				valor_leido;
+	uint32_t			read_buf[AVERAGE_COUNT];
+	uint8_t				read_idx;
 } task_sensor_mq_dta_t;
 
 /********************** external data declaration ****************************/

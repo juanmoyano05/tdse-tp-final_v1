@@ -83,6 +83,8 @@ task_system_mode_t g_task_system_mode;
 
 /********************** private functions definition  ************************/
 
+// TODO: up this tx limit so we can transmit more than 3 digits
+
 // Writes (7 bytes, no null terminator) into dst
 static void write_val(char *dst, char label, float val) {
     // Catch negative values and NaN safely
@@ -230,22 +232,18 @@ void task_system_normal_statechart(void)
 			p_task_system_dta->tick--;
 			if ( true == p_task_system_dta->flag )
 			{
+				// TODO: change this to a switch case and put it in another function
 				if ( EV_SYS_TEMP_HUM_INFO == p_task_system_dta->event.id ) {
 					p_task_system_dta->flag = false;
 					SHT30_data_t* data = (SHT30_data_t*)(p_task_system_dta->event.data);
-
 					p_task_system_dta->temperatura = data->temperatura;
 					p_task_system_dta->humedad = data->humedad_relativa;
 				} else if ( EV_SYS_CO2_INFO == p_task_system_dta->event.id  ) {
 					p_task_system_dta->flag = false;
-					uint32_t* data = (uint32_t*)(p_task_system_dta->event.data);
-
-					p_task_system_dta->co2 = (((float)(*data))/3300) * 100;
+					p_task_system_dta->co2 = *((float*)p_task_system_dta->event.data);
 				} else if ( EV_SYS_GAS_INFO == p_task_system_dta->event.id  ) {
 					p_task_system_dta->flag = false;
-					uint32_t* data = (uint32_t*)(p_task_system_dta->event.data);
-
-					p_task_system_dta->gas = (((float)(*data))/3300) * 100;
+					p_task_system_dta->gas = *((float*)p_task_system_dta->event.data);
 				} else if ( EV_SYS_SENSOR_ERROR == p_task_system_dta->event.id ) {
 					p_task_system_dta->flag = false;
 					task_system_set_mode(FALLA);
@@ -266,10 +264,12 @@ void task_system_normal_statechart(void)
 			}
 			if ( p_task_system_dta->tick == 0 ) {
 				if ( p_task_system_dta->ble_connected ) {
+					/*
 					LOGGER_LOG("TEMP: %d\n", (int)(p_task_system_dta->temperatura) );
 					LOGGER_LOG("HUME: %d\n", (int)(p_task_system_dta->humedad) );
 					LOGGER_LOG("CO2 : %d%s\n", (int)(p_task_system_dta->co2), "%%");
 					LOGGER_LOG("GAS : %d%s\n\n", (int)(p_task_system_dta->gas), "%%");
+					*/
 
 					prepare_buffer( &(p_task_system_dta->tx_buf[0]), sizeof(p_task_system_dta->tx_buf),
 									p_task_system_dta->temperatura,

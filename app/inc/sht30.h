@@ -27,6 +27,7 @@ typedef struct {
 	volatile bool 		transmit_complete;
 	volatile bool 		receive_complete;
 	volatile bool 		error;
+	SHT30_data_t        valor;
 } SHT30_handle_t;
 
 // Interface por interrupciones

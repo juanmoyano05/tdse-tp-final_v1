@@ -57,20 +57,15 @@
 #define SENSOR_MQ_NOISE_LVL 10
 
 /********************** external data declaration ****************************/
-extern volatile bool 		g_adc1_b_trig_new_conversion;
-extern volatile uint32_t 	g_adc1_vector_leido[RAFAGA_COUNT];
-extern volatile uint32_t 	g_adc1_sample_idx;
-extern volatile bool 		g_adc2_b_trig_new_conversion;
-extern volatile uint32_t 	g_adc2_vector_leido[RAFAGA_COUNT];
-extern volatile uint32_t 	g_adc2_sample_idx;
-extern ADC_HandleTypeDef 	hadc1;
-extern ADC_HandleTypeDef 	hadc2;
-
+extern ADC_HandleTypeDef hadc1;
+extern ADC_HandleTypeDef hadc2;
+MQ_handle_t hmq4;
+MQ_handle_t hmq135;
 
 /********************** internal data declaration ****************************/
 const task_sensor_mq_cfg_t task_sensor_mq_cfg_list[] = {
-		{ ID_SENSOR_MQ4,   &hadc1, TICK_MAX }, // MQ 4 (A0)
-		{ ID_SENSOR_MQ135, &hadc2, TICK_MAX }  // MQ 135 (A1)
+		{ ID_SENSOR_MQ4,   &hadc1, &hmq4,   TICK_MAX }, // MQ 4 (A0)
+		{ ID_SENSOR_MQ135, &hadc2, &hmq135, TICK_MAX }  // MQ 135 (A1)
 };
 
 task_sensor_mq_dta_t task_sensor_mq_dta_list[SENSOR_MQ_DTA_QTY];
@@ -83,6 +78,15 @@ const char *p_task_sensor_mq 		= "Task Sensor MQ (Sensor MQ Statechart)";
 const char *p_task_sensor_mq_ 		= "Non-Blocking Code";
 const char *p_task_sensor_mq__ 		= "(Update by Time Code, period = 1mS)";
 
+
+/* private functions */
+static float get_average( uint32_t *arr, uint32_t size ) {
+	float acum = 0;
+	for ( uint32_t i = 0; i < size; i++ ) {
+		acum += arr[i];
+	}
+	return acum / size;
+}
 
 
 /********************** external functions definition ************************/
@@ -111,21 +115,14 @@ void task_sensor_mq_init(void *parameters)
 		state = ST_SENSOR_MQ_IDLE;
 		event = EV_SENSOR_MQ_IDLE;
 
-		if ( p_task_sensor_mq_cfg->identifier == ID_SENSOR_MQ4 ) {
-			p_task_sensor_mq_dta->b_trig_new_conversion = &g_adc1_b_trig_new_conversion;
-			p_task_sensor_mq_dta->vector_leido = &(g_adc1_vector_leido[0]);
-			p_task_sensor_mq_dta->sample_idx   = &g_adc1_sample_idx;
-		} else if ( p_task_sensor_mq_cfg->identifier == ID_SENSOR_MQ135 ) {
-			p_task_sensor_mq_dta->b_trig_new_conversion = &g_adc2_b_trig_new_conversion;
-			p_task_sensor_mq_dta->vector_leido = &(g_adc2_vector_leido[0]);
-			p_task_sensor_mq_dta->sample_idx   = &g_adc2_sample_idx;
-		}
+		MQ_Init(p_task_sensor_mq_cfg->hmq, p_task_sensor_mq_cfg->hadc);
 
-		*(p_task_sensor_mq_dta->sample_idx) = 0;
-		*(p_task_sensor_mq_dta->b_trig_new_conversion) = false;
 		p_task_sensor_mq_dta->state 	  = state;
 		p_task_sensor_mq_dta->event 	  = event;
-		p_task_sensor_mq_dta->valor_leido = 0;
+		p_task_sensor_mq_dta->valor_leido = MQ_INVALID_VAL;
+		p_task_sensor_mq_dta->read_idx    = 0;
+		p_task_sensor_mq_dta->tick        = 0;
+
 
 		LOGGER_INFO(" ");
 		LOGGER_INFO("   %s = %lu   %s = %lu   %s = %lu",
@@ -152,82 +149,79 @@ void task_sensor_mq_statechart(uint32_t index)
 	const task_sensor_mq_cfg_t *p_task_sensor_mq_cfg;
 	task_sensor_mq_dta_t *p_task_sensor_mq_dta;
 
+	/* Update Task Sensor Configuration & Data Pointer */
+	p_task_sensor_mq_cfg = &task_sensor_mq_cfg_list[index];
+	p_task_sensor_mq_dta = &task_sensor_mq_dta_list[index];
 
-		/* Update Task Sensor Configuration & Data Pointer */
-		p_task_sensor_mq_cfg = &task_sensor_mq_cfg_list[index];
-		p_task_sensor_mq_dta = &task_sensor_mq_dta_list[index];
+	switch (p_task_sensor_mq_dta->state)
+	{
+		case ST_SENSOR_MQ_IDLE:
+			p_task_sensor_mq_dta->state = ST_SENSOR_MQ_WAIT_HEAT;
+			p_task_sensor_mq_dta->tick  = WAIT_HEAT;
+			break;
 
-		switch (p_task_sensor_mq_dta->state)
-		{
-			case ST_SENSOR_MQ_IDLE:
+		case ST_SENSOR_MQ_WAIT_HEAT:
+			/* waits WAIT_HEAT until sensor is heated up */
+			if ( p_task_sensor_mq_dta->tick-- == 0 ) {
 				p_task_sensor_mq_dta->state = ST_SENSOR_MQ_WAITING;
-				p_task_sensor_mq_dta->tick = p_task_sensor_mq_cfg->tick_max;
-				break;
-
-			case ST_SENSOR_MQ_WAITING:
-
-				p_task_sensor_mq_dta->tick--;
-				if (p_task_sensor_mq_dta->tick == 0)
-				{
-					p_task_sensor_mq_dta->state = ST_SENSOR_MQ_SENSING;
-				}
-
-				break;
-
-			case ST_SENSOR_MQ_SENSING:
-
-				// TODO: calibracion de MQs
-				// TODO: ver si hay alguna condicion de error (MQs)
-
-				bool b_done = false;
-
-				if ( *(p_task_sensor_mq_dta->sample_idx) >= RAFAGA_COUNT) {
-					b_done = true;
-					goto test3_tick_end;
-				}
-
-				/* start of first conversion */
-				if (0 == *(p_task_sensor_mq_dta->sample_idx)) {
-					*(p_task_sensor_mq_dta->b_trig_new_conversion) = true;
-				}
-
-				if (*(p_task_sensor_mq_dta->b_trig_new_conversion)) {
-					*(p_task_sensor_mq_dta->b_trig_new_conversion) = false;
-					HAL_ADC_Start_IT(p_task_sensor_mq_cfg->hadc);
-				}
-
-test3_tick_end:
-				if (b_done) {
-					uint32_t acum = 0;
-					for (uint32_t i = 0;i < RAFAGA_COUNT; i++) {
-						acum += p_task_sensor_mq_dta->vector_leido[i];
-					}
-					if ( acum/RAFAGA_COUNT < SENSOR_MQ_NOISE_LVL ) { // error de sensado
-						put_event_task_system(EV_SYS_SENSOR_ERROR, NULL );
-					} else {
-						if ( p_task_sensor_mq_cfg->identifier == ID_SENSOR_MQ4 ) {
-							p_task_sensor_mq_dta->valor_leido = acum/RAFAGA_COUNT;
-							put_event_task_system(EV_SYS_GAS_INFO, &(p_task_sensor_mq_dta->valor_leido) );
-						} else if ( p_task_sensor_mq_cfg->identifier == ID_SENSOR_MQ135 ) {
-							//LOGGER_LOG("MQ-135: %d\n", (int)(((((float)acum)/RAFAGA_COUNT)/3300)*100) );
-							p_task_sensor_mq_dta->valor_leido = acum/RAFAGA_COUNT;
-							put_event_task_system(EV_SYS_CO2_INFO, &(p_task_sensor_mq_dta->valor_leido) );
-						}
-					}
-					*(p_task_sensor_mq_dta->sample_idx) = 0;
-					p_task_sensor_mq_dta->state = ST_SENSOR_MQ_WAITING;
-					p_task_sensor_mq_dta->tick = p_task_sensor_mq_cfg->tick_max;
-				}
-
-				break;
-
-			default:
 				p_task_sensor_mq_dta->tick  = p_task_sensor_mq_cfg->tick_max;
-				p_task_sensor_mq_dta->state = ST_SENSOR_MQ_IDLE;
-				p_task_sensor_mq_dta->event = EV_SENSOR_MQ_IDLE;
+			}
+			break;
+
+		case ST_SENSOR_MQ_WAITING:
+
+			p_task_sensor_mq_dta->tick--;
+			if (p_task_sensor_mq_dta->tick == 0)
+			{
+				p_task_sensor_mq_dta->state = ST_SENSOR_MQ_SENSING;
+				MQ_StartMeasurement(p_task_sensor_mq_cfg->hmq);
+				p_task_sensor_mq_dta->read_idx = 0;
+			}
 
 			break;
-		}
+
+		case ST_SENSOR_MQ_SENSING:
+			if ( p_task_sensor_mq_cfg->hmq->b_adc_error ) {
+				p_task_sensor_mq_cfg->hmq->b_adc_error = false;
+				MQ_Abort(p_task_sensor_mq_cfg->hmq);
+				put_event_task_system(EV_SYS_SENSOR_ERROR, NULL );
+			}
+
+			if ( p_task_sensor_mq_cfg->hmq->b_adc_done ) {
+				float value;
+
+				if ( MQ_GetData(p_task_sensor_mq_cfg->hmq, &value) == MQ_ERROR ) {
+					put_event_task_system(EV_SYS_SENSOR_ERROR, NULL );
+				} else {
+					if ( p_task_sensor_mq_cfg->identifier == ID_SENSOR_MQ4 ) {
+						value = MQ_CorrectData_MQ4(value);
+					} else if ( p_task_sensor_mq_cfg->identifier == ID_SENSOR_MQ135 ) {
+						value = MQ_CorrectData_MQ135(value);
+					}
+
+					p_task_sensor_mq_dta->read_buf[p_task_sensor_mq_dta->read_idx] = value;
+
+					if (++p_task_sensor_mq_dta->read_idx == AVERAGE_COUNT ) {
+
+						p_task_sensor_mq_dta->valor_leido = get_average(p_task_sensor_mq_dta->read_buf, AVERAGE_COUNT);
+						task_system_ev_id_t ev = p_task_sensor_mq_cfg->identifier == ID_SENSOR_MQ4 ? EV_SYS_GAS_INFO : EV_SYS_CO2_INFO;
+						put_event_task_system(ev, &(p_task_sensor_mq_dta->valor_leido) );
+						p_task_sensor_mq_dta->state = ST_SENSOR_MQ_WAITING;
+						p_task_sensor_mq_dta->tick  = p_task_sensor_mq_cfg->tick_max;
+					} else {
+						MQ_StartMeasurement(p_task_sensor_mq_cfg->hmq);
+					}
+				}
+			}
+			break;
+
+		default:
+			p_task_sensor_mq_dta->tick  = p_task_sensor_mq_cfg->tick_max;
+			p_task_sensor_mq_dta->state = ST_SENSOR_MQ_IDLE;
+			p_task_sensor_mq_dta->event = EV_SENSOR_MQ_IDLE;
+
+		break;
+	}
 }
 
 /********************** end of file ******************************************/
