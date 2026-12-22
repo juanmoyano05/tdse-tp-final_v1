@@ -45,7 +45,7 @@ extern "C" {
 
 /********************** macros ***********************************************/
 #define SYSTEM_DEFAULT_PERIOD 2000
-#define SYSTEM_DEFAULT_UMBRAL 50
+#define SYSTEM_DEFAULT_UMBRAL 5000
 #define SYSTEM_DEFAULT_CONTROL_VAR gas
 #define SYSTEM_TX_BUF_LEN HM10_BUFFER_LEN_TX
 
@@ -60,6 +60,7 @@ typedef enum task_system_ev_id {EV_SYS_IDLE,
 							 EV_SYS_BLUETOOTH_DISCONNECT,
 							 EV_SYS_BLUETOOTH_RX
 							 } task_system_ev_id_t;
+
 typedef struct task_system_ev {
 	task_system_ev_id_t id;
 	void *data;
@@ -68,8 +69,8 @@ typedef struct task_system_ev {
 
 /* State of Task System */
 typedef enum task_system_st {ST_SYS_IDLE,
-							 ST_SYS_SENSING
-							 // TODO: agregar estados de modo falla y setup
+							 ST_SYS_SENSING,
+							 ST_SYS_ERROR_WAIT_RX
 							} task_system_st_t;
 
 typedef struct

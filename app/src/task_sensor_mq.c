@@ -184,28 +184,35 @@ void task_sensor_mq_statechart(uint32_t index)
 			if ( p_task_sensor_mq_cfg->hmq->b_adc_error ) {
 				p_task_sensor_mq_cfg->hmq->b_adc_error = false;
 				MQ_Abort(p_task_sensor_mq_cfg->hmq);
-				put_event_task_system(EV_SYS_SENSOR_ERROR, NULL );
+				put_event_task_system(EV_SYS_SENSOR_ERROR, NULL);
+				p_task_sensor_mq_dta->state = ST_SENSOR_MQ_WAITING;
+				p_task_sensor_mq_dta->tick  = p_task_sensor_mq_cfg->tick_max;
+				break;
 			}
 
 			if ( p_task_sensor_mq_cfg->hmq->b_adc_done ) {
-				float value;
+				float raw_value;
+				p_task_sensor_mq_cfg->hmq->b_adc_done = false;
 
-				if ( MQ_GetData(p_task_sensor_mq_cfg->hmq, &value) == MQ_ERROR ) {
-					put_event_task_system(EV_SYS_SENSOR_ERROR, NULL );
+				if ( MQ_GetData(p_task_sensor_mq_cfg->hmq, &raw_value) == MQ_ERROR ) {
+					put_event_task_system(EV_SYS_SENSOR_ERROR, NULL);
+					p_task_sensor_mq_dta->state = ST_SENSOR_MQ_WAITING;
+					p_task_sensor_mq_dta->tick  = p_task_sensor_mq_cfg->tick_max;
 				} else {
-					if ( p_task_sensor_mq_cfg->identifier == ID_SENSOR_MQ4 ) {
-						value = MQ_CorrectData_MQ4(value);
-					} else if ( p_task_sensor_mq_cfg->identifier == ID_SENSOR_MQ135 ) {
-						value = MQ_CorrectData_MQ135(value);
-					}
+					p_task_sensor_mq_dta->read_buf[p_task_sensor_mq_dta->read_idx] = (uint32_t)raw_value;
 
-					p_task_sensor_mq_dta->read_buf[p_task_sensor_mq_dta->read_idx] = value;
+					if (++p_task_sensor_mq_dta->read_idx == AVERAGE_COUNT) {
+						float avg_raw = get_average(p_task_sensor_mq_dta->read_buf, AVERAGE_COUNT);
 
-					if (++p_task_sensor_mq_dta->read_idx == AVERAGE_COUNT ) {
+						if ( p_task_sensor_mq_cfg->identifier == ID_SENSOR_MQ4 ) {
+							p_task_sensor_mq_dta->valor_leido = MQ_CorrectData_MQ4(avg_raw);
+						} else if ( p_task_sensor_mq_cfg->identifier == ID_SENSOR_MQ135 ) {
+							p_task_sensor_mq_dta->valor_leido = MQ_CorrectData_MQ135(avg_raw);
+						}
 
-						p_task_sensor_mq_dta->valor_leido = get_average(p_task_sensor_mq_dta->read_buf, AVERAGE_COUNT);
-						task_system_ev_id_t ev = p_task_sensor_mq_cfg->identifier == ID_SENSOR_MQ4 ? EV_SYS_GAS_INFO : EV_SYS_CO2_INFO;
-						put_event_task_system(ev, &(p_task_sensor_mq_dta->valor_leido) );
+						task_system_ev_id_t ev = (p_task_sensor_mq_cfg->identifier == ID_SENSOR_MQ4) ? EV_SYS_GAS_INFO : EV_SYS_CO2_INFO;
+						put_event_task_system(ev, &(p_task_sensor_mq_dta->valor_leido));
+
 						p_task_sensor_mq_dta->state = ST_SENSOR_MQ_WAITING;
 						p_task_sensor_mq_dta->tick  = p_task_sensor_mq_cfg->tick_max;
 					} else {

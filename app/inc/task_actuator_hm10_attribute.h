@@ -51,7 +51,6 @@ extern "C" {
 /* Events to excite Task Actuator */
 typedef enum task_actuator_hm10_ev { EV_ACT_HM10_IDLE,
 									 EV_ACT_HM10_SEND_DATA,
-									 EV_ACT_HM10_SEND_ERROR,
 									 EV_ACT_HM10_CONNECTION_START,
 									 EV_ACT_HM10_CONNECTION_END} task_actuator_hm10_ev_t;
 

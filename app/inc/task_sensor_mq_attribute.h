@@ -45,7 +45,7 @@ extern "C" {
 
 /********************** macros ***********************************************/
 #define AVERAGE_COUNT 10
-#define WAIT_HEAT 60*1000
+#define WAIT_HEAT 10*1000
 
 /********************** typedef **********************************************/
 /* Events to excite Task Sensor */

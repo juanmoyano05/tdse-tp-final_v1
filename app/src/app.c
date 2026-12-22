@@ -44,7 +44,7 @@
 #include "board.h"
 #include "app_it.h"
 #include "task_system.h"
-#include "task_actuator.h"
+#include "task_actuator_led.h"
 #include "task_sensor_mq.h"
 #include "task_sensor_sht30.h"
 #include "task_sensor_hm10.h"
@@ -74,13 +74,12 @@ typedef struct {
 
 /********************** internal data declaration ****************************/
 const task_cfg_t task_cfg_list[]	= {
-		//{task_sensor_init, 		task_sensor_update,		NULL},
 		{task_system_init, 			task_system_update,			NULL},
-		//{task_actuator_init,		task_actuator_update,		NULL},
 		{task_sensor_mq_init, 		task_sensor_mq_update, 		NULL},
 		{task_sensor_sht30_init, 	task_sensor_sht30_update, 	NULL},
 		{task_sensor_hm10_init,		task_sensor_hm10_update, 	NULL},
-		{task_actuator_hm10_init,	task_actuator_hm10_update, 	NULL}
+		{task_actuator_hm10_init,	task_actuator_hm10_update, 	NULL},
+		{task_actuator_led_init, 	task_actuator_led_update,   NULL}
 };
 
 #define TASK_QTY	(sizeof(task_cfg_list)/sizeof(task_cfg_t))

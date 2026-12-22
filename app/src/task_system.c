@@ -45,11 +45,11 @@
 #include "board.h"
 #include "app.h"
 
-#include "task_actuator_attribute.h"
-#include "task_actuator_interface.h"
+
 #include "task_system_attribute.h"
 #include "task_system_interface.h"
 #include "task_actuator_hm10_interface.h"
+#include "task_actuator_led_interface.h"
 #include "sht30.h"
 
 /********************** macros and definitions *******************************/
@@ -77,45 +77,46 @@ void task_system_set_mode(task_system_mode_t);
 const char *p_task_system 		= "Task System (System Statechart)";
 const char *p_task_system_ 		= "Non-Blocking Code";
 const char *p_task_system__ 	= "(Update by Time Code, period = 1mS)";
+static const char error_string[SYSTEM_TX_BUF_LEN] = "--- ERROR --- \r\n\0";
 
 /********************** external data declaration ****************************/
 task_system_mode_t g_task_system_mode;
 
 /********************** private functions definition  ************************/
 
-// TODO: up this tx limit so we can transmit more than 3 digits
-
-// Writes (7 bytes, no null terminator) into dst
+// Writes 9 bytes (no null terminator) into dst: L:XXXXX.X
 static void write_val(char *dst, char label, float val) {
     // Catch negative values and NaN safely
     if (!(val >= 0.0f)) val = 0.0f;
-    if (val > 999.9f) val = 999.9f;
+    if (val > 99999.9f) val = 99999.9f;
 
-    // Scale by 10 and round to the nearest tenth (0 to 9999)
-    int scaled = (int)(val * 10.0f + 0.5f);
-    if (scaled > 9999) scaled = 9999;
+    // Scale by 10 and round to the nearest tenth (0 to 999999)
+    int32_t scaled = (long)(val * 10.0f + 0.5f);
+    if (scaled > 999999L) scaled = 999999L;
 
     dst[0] = label;
     dst[1] = ':';
-    dst[2] = '0' + (char)(scaled / 1000);        // Hundreds
-    dst[3] = '0' + (char)((scaled / 100) % 10);  // Tens
-    dst[4] = '0' + (char)((scaled / 10) % 10);   // Ones
-    dst[5] = '.';
-    dst[6] = '0' + (char)(scaled % 10);          // Tenths
+    dst[2] = '0' + (char)(scaled / 100000L);        // Ten-thousands
+    dst[3] = '0' + (char)((scaled / 10000L) % 10);  // Thousands
+    dst[4] = '0' + (char)((scaled / 1000L) % 10);   // Hundreds
+    dst[5] = '0' + (char)((scaled / 100L) % 10);    // Tens
+    dst[6] = '0' + (char)((scaled / 10L) % 10);     // Ones
+    dst[7] = '.';
+    dst[8] = '0' + (char)(scaled % 10);             // Tenths
 }
 
 void prepare_buffer(char *buf, int buf_len, float temp, float hum, float co2, float gas) {
-    // Total output is 28 chars + 1 null terminator = 29 bytes
-    if (buf == NULL || buf_len < 29) {
+    // Total output is 36 chars (4 * 9) + 1 null terminator = 37 bytes
+    if (buf == NULL || buf_len < SYSTEM_TX_BUF_LEN) {
         if (buf != NULL && buf_len > 0) buf[0] = '\0';
         return;
     }
 
     write_val(buf + 0,  'T', temp);
-    write_val(buf + 7,  'H', hum);
-    write_val(buf + 14, 'C', co2);
-    write_val(buf + 21, 'G', gas);
-    buf[28] = '\0';
+    write_val(buf + 9,  'H', hum);
+    write_val(buf + 18, 'C', co2);
+    write_val(buf + 27, 'G', gas);
+    buf[36] = '\0';
 }
 
 
@@ -207,6 +208,41 @@ void task_system_update(void *parameters)
 		}
 }
 
+static void handle_event( task_system_dta_t *dta )
+{
+	switch(dta->event.id) {
+	case EV_SYS_TEMP_HUM_INFO:
+		SHT30_data_t* data = (SHT30_data_t*)(dta->event.data);
+		dta->temperatura = data->temperatura;
+		dta->humedad = data->humedad_relativa;
+		break;
+	case EV_SYS_CO2_INFO:
+		dta->co2 = *((float*)dta->event.data);
+		break;
+	case EV_SYS_GAS_INFO:
+		dta->gas = *((float*)dta->event.data);
+		break;
+	case EV_SYS_BLUETOOTH_CONNECT:
+		dta->ble_connected = true;
+		put_event_task_hm10(EV_ACT_HM10_CONNECTION_START, ID_ACT_HM10, NULL);
+		break;
+	case EV_SYS_BLUETOOTH_DISCONNECT:
+		dta->ble_connected = false;
+		put_event_task_hm10(EV_ACT_HM10_CONNECTION_END, ID_ACT_HM10, NULL);
+		break;
+	case EV_SYS_BLUETOOTH_RX:
+		/* TODO: parse, send to config mode */
+		break;
+	case EV_SYS_SENSOR_ERROR:
+		/* goes to default */
+	default:
+		dta->state = ST_SYS_IDLE;
+		put_event_task_actuator_led(EV_LED_OFF, ID_LED_VERDE);
+		task_system_set_mode(FALLA);
+		break;
+	}
+}
+
 void task_system_normal_statechart(void)
 {
 	task_system_dta_t *p_task_system_dta;
@@ -225,51 +261,22 @@ void task_system_normal_statechart(void)
 		case ST_SYS_IDLE:
 			p_task_system_dta->state = ST_SYS_SENSING;
 			p_task_system_dta->tick = p_task_system_dta->period_actuator_tx;
-			// TODO: turn on green LED
+			put_event_task_actuator_led(EV_LED_ON, ID_LED_VERDE);
 			break;
 
 		case ST_SYS_SENSING:
-			p_task_system_dta->tick--;
 			if ( true == p_task_system_dta->flag )
 			{
-				// TODO: change this to a switch case and put it in another function
-				if ( EV_SYS_TEMP_HUM_INFO == p_task_system_dta->event.id ) {
-					p_task_system_dta->flag = false;
-					SHT30_data_t* data = (SHT30_data_t*)(p_task_system_dta->event.data);
-					p_task_system_dta->temperatura = data->temperatura;
-					p_task_system_dta->humedad = data->humedad_relativa;
-				} else if ( EV_SYS_CO2_INFO == p_task_system_dta->event.id  ) {
-					p_task_system_dta->flag = false;
-					p_task_system_dta->co2 = *((float*)p_task_system_dta->event.data);
-				} else if ( EV_SYS_GAS_INFO == p_task_system_dta->event.id  ) {
-					p_task_system_dta->flag = false;
-					p_task_system_dta->gas = *((float*)p_task_system_dta->event.data);
-				} else if ( EV_SYS_SENSOR_ERROR == p_task_system_dta->event.id ) {
-					p_task_system_dta->flag = false;
-					task_system_set_mode(FALLA);
-				} else if ( EV_SYS_BLUETOOTH_CONNECT == p_task_system_dta->event.id ) {
-					p_task_system_dta->flag = false;
-					p_task_system_dta->ble_connected = true;
-					put_event_task_hm10(EV_ACT_HM10_CONNECTION_START, ID_ACT_HM10, NULL);
-				} else if ( EV_SYS_BLUETOOTH_DISCONNECT == p_task_system_dta->event.id ) {
-					p_task_system_dta->flag = false;
-					p_task_system_dta->ble_connected = false;
-					put_event_task_hm10(EV_ACT_HM10_CONNECTION_END, ID_ACT_HM10, NULL);
-				} else if ( EV_SYS_BLUETOOTH_RX == p_task_system_dta->event.id) {
-					p_task_system_dta->flag = false;
-
-					/* TODO: PARSE commands*/
-					LOGGER_LOG("DATA BLE");
-				}
+				p_task_system_dta->flag = false;
+				handle_event(p_task_system_dta);
 			}
-			if ( p_task_system_dta->tick == 0 ) {
-				if ( p_task_system_dta->ble_connected ) {
-					/*
-					LOGGER_LOG("TEMP: %d\n", (int)(p_task_system_dta->temperatura) );
-					LOGGER_LOG("HUME: %d\n", (int)(p_task_system_dta->humedad) );
-					LOGGER_LOG("CO2 : %d%s\n", (int)(p_task_system_dta->co2), "%%");
-					LOGGER_LOG("GAS : %d%s\n\n", (int)(p_task_system_dta->gas), "%%");
-					*/
+
+			if ( p_task_system_dta->tick-- == 0 )
+			{
+				p_task_system_dta->tick = p_task_system_dta->period_actuator_tx;
+
+				if ( p_task_system_dta->ble_connected )
+				{
 
 					prepare_buffer( &(p_task_system_dta->tx_buf[0]), sizeof(p_task_system_dta->tx_buf),
 									p_task_system_dta->temperatura,
@@ -279,19 +286,18 @@ void task_system_normal_statechart(void)
 
 					put_event_task_hm10(EV_ACT_HM10_SEND_DATA, ID_ACT_HM10, &(p_task_system_dta->tx_buf[0]));
 				}
-				p_task_system_dta->tick = p_task_system_dta->period_actuator_tx;
+
 			}
 
 			if ( *(p_task_system_dta->variable_control) >= p_task_system_dta->umbral && !p_task_system_dta->umbral_superado) {
-				// TODO: send signal to actuator:
-				// - Turn on PWN LED
-				// - Buzzer
+				put_event_task_actuator_led(EV_LED_ON, ID_LED_ROJO);
+				put_event_task_actuator_led(EV_LED_ON, ID_BUZZER);
 				p_task_system_dta->umbral_superado = true;
-				LOGGER_LOG("\n\n------ UMBRAL SUPERADO ------\n\n");
 			}
 			if ( p_task_system_dta->umbral_superado && *(p_task_system_dta->variable_control) < p_task_system_dta->umbral ) {
 				p_task_system_dta->umbral_superado = false;
-				LOGGER_LOG("\n\n------ CRISIS EVITADA ------\n\n");
+				put_event_task_actuator_led(EV_LED_OFF, ID_LED_ROJO);
+				put_event_task_actuator_led(EV_LED_OFF, ID_BUZZER);
 			}
 
 
@@ -310,7 +316,7 @@ void task_system_falla_statechart(void)
 	task_system_dta_t *p_task_system_dta;
 
 	/* Update Task System Data Pointer */
-	p_task_system_dta = &task_system_dta_list[SETUP];
+	p_task_system_dta = &task_system_dta_list[FALLA];
 
 	if (true == any_event_task_system())
 	{
@@ -321,10 +327,22 @@ void task_system_falla_statechart(void)
 	switch (p_task_system_dta->state)
 	{
 		case ST_SYS_IDLE:
-			/* TODO: Send Error To App via Bluetooth */
-			// Prender LED Amarillo
-			LOGGER_LOG("MODO ERROR\n");
+			memcpy(&(p_task_system_dta->tx_buf[0]), error_string, sizeof(error_string));
+			put_event_task_hm10(EV_ACT_HM10_SEND_DATA, ID_ACT_HM10, &(p_task_system_dta->tx_buf[0]));
+			put_event_task_actuator_led(EV_LED_ON, ID_LED_AMARILLO);
+			p_task_system_dta->state = ST_SYS_ERROR_WAIT_RX;
+			break;
 
+		case ST_SYS_ERROR_WAIT_RX:
+			if ( p_task_system_dta->flag == true ) {
+				p_task_system_dta->flag = false;
+
+				if ( p_task_system_dta->event.id == EV_SYS_BLUETOOTH_RX) {
+					// TODO PARSE the command to see if it is a reset
+					put_event_task_actuator_led(EV_LED_OFF, ID_LED_AMARILLO);
+					task_system_set_mode(NORMAL);
+				}
+			}
 			break;
 
 		default:
@@ -353,38 +371,13 @@ void task_system_setup_statechart(void)
 	}
 
 	switch (p_task_system_dta->state)
-	{/*
+	{
 		case ST_SYS_IDLE:
-
-			if ((true == p_task_system_dta->flag) && (EV_SYS_BTN_A == p_task_system_dta->event))
-			{
-				p_task_system_dta->flag = false;
-				put_event_task_actuator(EV_LED_ACTIVE, ID_LED_A);
-				p_task_system_dta->state = ST_SYS_ACTIVE;
-
-				put_event_task_display(0, 0, "task_system_mode");
-				put_event_task_display(0, 1, " NORMAL         ");
-
-				task_system_set_mode(NORMAL);
-			}
-
 			break;
-
-		case ST_SYS_ACTIVE:
-
-			if ((true == p_task_system_dta->flag) && (EV_SYS_IDLE == p_task_system_dta->event))
-			{
-				p_task_system_dta->flag = false;
-				put_event_task_actuator(EV_LED_IDLE, ID_LED_A);
-				p_task_system_dta->state = ST_SYS_IDLE;
-			}
-
-			break;
-*/
 		default:
 
 			p_task_system_dta->tick  = DEL_SYS_MIN;
-			//p_task_system_dta->state = ST_SYS_IDLE;
+			p_task_system_dta->state = ST_SYS_IDLE;
 			p_task_system_dta->event.id = EV_SYS_IDLE;
 			p_task_system_dta->flag = false;
 

@@ -4,7 +4,7 @@
 #include "main.h"
 #include <stdbool.h>
 
-#define MQ_DISCONNECT_THRESHOLD 25 /* ~0.02V on 12-bit ADC (3.3V ref) */
+#define MQ_DISCONNECT_THRESHOLD 10 /* ~8 mV on 12-bit ADC (3.3V ref) */
 #define MQ_SHORT_THRESHOLD    4070 /* ~3.28V (shorted to 5V/3.3V rail) */
 #define MQ_INVALID_VAL UINT32_MAX
 
@@ -27,7 +27,7 @@
  * MQ135: Ro ~= 135.3k
  */
 #define MQ4_RO 180
-#define MQ135_RO 135
+#define MQ135_RO 120
 
 // structs
 typedef enum {

@@ -59,12 +59,12 @@ void HM10_TxCpltCallback(UART_HandleTypeDef *huart, HM10_handle_t *handle) {
 
 void HM10_RxCpltCallback(UART_HandleTypeDef *huart, HM10_handle_t *handle) {
     if ( huart == handle->huart ) { // is called when receive one byte
-    	if ( ++handle->rx_bytes_received == HM10_COMMAND_LEN_RX ) {
+    	if ( handle->rx_bytes_received == HM10_COMMAND_LEN_RX-1 ) {
     		handle->rx_bytes_received = 0;
         	handle->receive_complete = true;
     	} else {
     		// rearmar la interrupcion para el proximo byte
-    		HAL_UART_Receive_IT( handle->huart, &(handle->rx_buf[handle->rx_bytes_received-1]), 1 );
+    		HAL_UART_Receive_IT( handle->huart, &(handle->rx_buf[handle->rx_bytes_received++]), 1 );
     	}
     }
 }

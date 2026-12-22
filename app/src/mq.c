@@ -12,6 +12,8 @@ void MQ_Init(MQ_handle_t *handle, ADC_HandleTypeDef *hadc)
 	handle->b_adc_error = false;
 	handle->adc_val = MQ_INVALID_VAL;
 	handle->hadc = hadc;
+
+	HAL_ADCEx_Calibration_Start(hadc);
 }
 
 MQ_response_t MQ_StartMeasurement(MQ_handle_t *handle)
@@ -28,12 +30,12 @@ MQ_response_t MQ_StartMeasurement(MQ_handle_t *handle)
 
 MQ_response_t MQ_GetData(MQ_handle_t *handle, float *out_data)
 {
+	*out_data = (float)handle->adc_val;
 	if (handle->adc_val < MQ_DISCONNECT_THRESHOLD) {
 		return MQ_ERROR; // disconnected 5V from MQ
 	} else if ( handle->adc_val > MQ_SHORT_THRESHOLD ){
 		return MQ_ERROR; // corto a 5V
 	} else {
-		*out_data = (float)handle->adc_val;
 		return MQ_OK;
 	}
 }
@@ -71,6 +73,7 @@ float MQ_CorrectData_MQ135(float data) {
 	if (cf != 0 ) {
 		Rs = Rs/cf;
 	}
+	const float arg = (log10f(Rs/MQ135_RO) - 1.92f) / -0.42f;
 
 	return pow(10,arg);
 }

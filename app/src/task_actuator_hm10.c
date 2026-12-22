@@ -190,12 +190,12 @@ void task_actuator_hm10_statechart(uint32_t index)
 				p_task_actuator_hm10_dta->tick = HM10_USART_TIMEOUT;
 				p_task_actuator_hm10_dta->state = ST_ACT_HM10_WAITING;
 			} else if ( --p_task_actuator_hm10_dta->tick == 0 ) { // timeout
-				//HM10_Abort(p_task_actuator_hm10_cfg->handle);
-				//if ( p_task_actuator_hm10_dta->error_retry_count++ == HM10_RETRY_MAX ) {
-				//	put_event_task_system(EV_SYS_SENSOR_ERROR, NULL );
-				//} // retry
-				//p_task_actuator_hm10_dta->tick = HM10_USART_TIMEOUT;
-				//p_task_actuator_hm10_dta->state = ST_ACT_HM10_WAITING;
+				HM10_Abort(p_task_actuator_hm10_cfg->handle);
+				if ( p_task_actuator_hm10_dta->error_retry_count++ == HM10_RETRY_MAX ) {
+					put_event_task_system(EV_SYS_SENSOR_ERROR, NULL );
+				} // retry
+				p_task_actuator_hm10_dta->tick = HM10_USART_TIMEOUT;
+				p_task_actuator_hm10_dta->state = ST_ACT_HM10_WAITING;
 			} else if ((true == p_task_actuator_hm10_dta->flag) && (EV_ACT_HM10_CONNECTION_END == p_task_actuator_hm10_dta->event))
 			{ // disconnect
 				p_task_actuator_hm10_dta->flag = false;
