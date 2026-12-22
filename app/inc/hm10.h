@@ -6,7 +6,7 @@
 
 #define HM10_BUFFER_LEN_TX 64
 #define HM10_BUFFER_LEN_RX 16
-#define HM10_COMMAND_LEN_RX 8
+#define HM10_COMMAND_LEN_RX 16
 #define HM10_STATE_PIN_PERIOD 2000
 
 typedef enum {

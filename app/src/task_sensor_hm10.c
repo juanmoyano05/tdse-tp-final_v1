@@ -189,7 +189,6 @@ void task_sensor_hm10_statechart(uint32_t index)
 			}
 
 			if ( p_task_sensor_hm10_cfg->handle->receive_complete ) {
-				LOGGER_LOG("Received some data from HM10 (from sensor)");
 				put_event_task_system(EV_SYS_BLUETOOTH_RX, &(p_task_sensor_hm10_cfg->handle->rx_buf[0]) );
 				p_task_sensor_hm10_cfg->handle->receive_complete = false;
 				HM10_Start_Receive(p_task_sensor_hm10_cfg->handle);

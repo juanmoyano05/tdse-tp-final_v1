@@ -77,7 +77,8 @@ typedef struct task_system_ev {
 /* State of Task System */
 typedef enum task_system_st {ST_SYS_IDLE,
 							 ST_SYS_SENSING,
-							 ST_SYS_ERROR_WAIT_RX
+							 ST_SYS_ERROR_WAIT_RX,
+							 ST_SYS_SETUP_WAIT_RX
 							} task_system_st_t;
 
 typedef struct

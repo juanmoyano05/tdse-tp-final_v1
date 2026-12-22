@@ -36,6 +36,7 @@
 /* Project includes */
 #include "main.h"
 #include <stddef.h>
+#include <ctype.h>
 
 /* Demo includes */
 #include "logger.h"
@@ -75,9 +76,17 @@ const char *p_task_system_ 		= "Non-Blocking Code";
 const char *p_task_system__ 	= "(Update by Time Code, period = 1mS)";
 static const char error_string[SYSTEM_TX_BUF_LEN] = "--- ERROR --- \r\n\0";
 
+static const char command_enter_setup[HM10_COMMAND_LEN_RX]  = "COM|SETU";
+static const char command_reset[HM10_COMMAND_LEN_RX]        = "COM|RESE";
+static const char command_setup_period[HM10_COMMAND_LEN_RX] = "COM|PERI";
+static const char command_setup_var[HM10_COMMAND_LEN_RX]    = "COM|VARI";
+static const char command_setup_umbral[HM10_COMMAND_LEN_RX] = "COM|UMBR";
+static const char command_setup_exit[HM10_COMMAND_LEN_RX]   = "COM|EXIT";
+
 /********************** external data declaration ****************************/
 task_system_mode_t g_task_system_mode;
 extern flash_storage_config_t g_flash_storage;
+extern I2C_HandleTypeDef hi2c1;
 
 /********************** private functions definition  ************************/
 
@@ -224,7 +233,10 @@ static void handle_event( task_system_dta_t *dta )
 		put_event_task_hm10(EV_ACT_HM10_CONNECTION_END, ID_ACT_HM10, NULL);
 		break;
 	case EV_SYS_BLUETOOTH_RX:
-		/* TODO: parse, send to config mode */
+		/* COM:SETU */
+		if (strncmp(dta->event.data, command_enter_setup, 8) == 0) {
+			task_system_set_mode(SETUP);
+		}
 		break;
 	case EV_SYS_SENSOR_ERROR:
 		/* goes to default */
@@ -330,10 +342,31 @@ void task_system_falla_statechart(void)
 			if ( p_task_system_dta->flag == true ) {
 				p_task_system_dta->flag = false;
 
+				if ( p_task_system_dta->event.id == EV_SYS_BLUETOOTH_CONNECT ) {
+					p_task_system_dta->ble_connected = true;
+					put_event_task_hm10(EV_ACT_HM10_CONNECTION_START, ID_ACT_HM10, NULL);
+				}
+				if ( p_task_system_dta->event.id == EV_SYS_BLUETOOTH_DISCONNECT ) {
+					p_task_system_dta->ble_connected = false;
+					put_event_task_hm10(EV_ACT_HM10_CONNECTION_END, ID_ACT_HM10, NULL);
+				}
+
 				if ( p_task_system_dta->event.id == EV_SYS_BLUETOOTH_RX) {
-					// TODO PARSE the command to see if it is a reset
-					put_event_task_actuator_led(EV_LED_OFF, ID_LED_AMARILLO);
-					task_system_set_mode(NORMAL);
+					if (strncmp(p_task_system_dta->event.data, command_reset, 8) == 0) {
+						put_event_task_actuator_led(EV_LED_OFF, ID_LED_AMARILLO);
+						task_system_set_mode(NORMAL);
+
+						// resetea cola de eventos porque estaria llena de errores
+						init_event_task_system();
+						// resetea i2c
+						HAL_I2C_DeInit(&hi2c1);
+						HAL_I2C_Init(&hi2c1);
+
+						// alternativemente, TODO: decidir si quedarme con esto o con lo anterior
+						//NVIC_SystemReset();
+
+						p_task_system_dta->state = ST_SYS_IDLE;
+					}
 				}
 			}
 			break;
@@ -349,6 +382,75 @@ void task_system_falla_statechart(void)
 	}
 }
 
+uint32_t mi_atoi_8(const char *str) {
+    uint32_t resultado = 0;
+    for (int i = 0; i < 8; i++) {
+        if (!isdigit((unsigned char)str[i])) {
+            return UINT32_MAX;
+        }
+        resultado = resultado * 10u + (uint32_t)(str[i] - '0');
+    }
+
+    return resultado; // Guaranteed between 0 and 99999999
+}
+
+/**
+ * Convierte un string de exactamente 8 caracteres con formato "XXXXXX.X"
+ * ("000000.0" a "999999.9") a double.
+ * Devuelve -1.0 si el formato no es válido.
+ */
+double mi_atof_1dec(const char *str) {
+    // Validar que los primeros 6 caracteres sean dígitos
+    long parte_entera = 0;
+    for (int i = 0; i < 6; i++) {
+        if (!isdigit((unsigned char)str[i])) {
+            return -1.0;
+        }
+        parte_entera = parte_entera * 10 + (str[i] - '0');
+    }
+
+    // Validar el punto decimal en la posición 6
+    if (str[6] != '.') {
+        return -1.0;
+    }
+
+    // Validar el último carácter (decimal) en la posición 7
+    if (!isdigit((unsigned char)str[7])) {
+        return -1.0;
+    }
+    int parte_decimal = str[7] - '0';
+
+    return parte_entera + (parte_decimal / 10.0); // Garantizado entre 0.0 y 999999.9
+}
+
+
+void parse_bluetooth_setup_event( const char *rx )
+{
+	if ( strncmp(rx, command_setup_period, 8) == 0) {
+		g_flash_storage.period_actuator_tx = mi_atoi_8(rx+8);
+	} else if ( strncmp(rx, command_setup_var, 8) == 0) {
+		const char *ptr = rx+8;
+
+		if ( strncmp(ptr, "gas", 3) == 0) {
+			g_flash_storage.variable_control = &(task_system_dta_list[NORMAL].gas);
+		} else if ( strncmp(ptr, "co2", 3) == 0) {
+			g_flash_storage.variable_control = &(task_system_dta_list[NORMAL].co2);
+		} else if ( strncmp(ptr, "tem", 3) == 0) {
+			g_flash_storage.variable_control = &(task_system_dta_list[NORMAL].temperatura);
+		} else if ( strncmp(ptr, "hum", 3) == 0) {
+			g_flash_storage.variable_control = &(task_system_dta_list[NORMAL].humedad);
+		} else {
+			LOGGER_LOG("error rx bluetooth parse setup var\n");
+		}
+	} else if ( strncmp(rx, command_setup_umbral, 8) == 0 ) {
+		g_flash_storage.umbral = mi_atof_1dec(rx+8);
+	} else if (strncmp(rx, command_setup_exit, 8) == 0 ){
+		task_system_set_mode(NORMAL);
+		flash_user_save(&g_flash_storage);
+	} else {
+		LOGGER_LOG("error parse bluetooth rx\n");
+	}
+}
 
 void task_system_setup_statechart(void)
 {
@@ -366,10 +468,29 @@ void task_system_setup_statechart(void)
 	switch (p_task_system_dta->state)
 	{
 		case ST_SYS_IDLE:
+			p_task_system_dta->state = ST_SYS_SETUP_WAIT_RX;
 			break;
+
+		case ST_SYS_SETUP_WAIT_RX:
+			if ( p_task_system_dta->flag == true ) {
+				p_task_system_dta->flag = false;
+
+				if ( p_task_system_dta->event.id == EV_SYS_BLUETOOTH_CONNECT ) {
+					p_task_system_dta->ble_connected = true;
+					put_event_task_hm10(EV_ACT_HM10_CONNECTION_START, ID_ACT_HM10, NULL);
+				}
+				if ( p_task_system_dta->event.id == EV_SYS_BLUETOOTH_DISCONNECT ) {
+					p_task_system_dta->ble_connected = false;
+					put_event_task_hm10(EV_ACT_HM10_CONNECTION_END, ID_ACT_HM10, NULL);
+				}
+
+				if ( p_task_system_dta->event.id == EV_SYS_BLUETOOTH_RX ) {
+					parse_bluetooth_setup_event( p_task_system_dta->event.data );
+				}
+			}
+
 		default:
 
-			p_task_system_dta->tick  = DEL_SYS_MIN;
 			p_task_system_dta->state = ST_SYS_IDLE;
 			p_task_system_dta->event.id = EV_SYS_IDLE;
 			p_task_system_dta->flag = false;
