@@ -57,10 +57,6 @@
 #define DEL_SYS_MED			250ul
 #define DEL_SYS_MAX			500ul
 
-/* Modes to excite Task System */
-typedef enum task_system_mode {NORMAL, SETUP, FALLA} task_system_mode_t;
-
-#define SYSTEM_DTA_QTY	3
 
 /********************** internal data declaration ****************************/
 task_system_dta_t task_system_dta_list[SYSTEM_DTA_QTY];
@@ -81,6 +77,7 @@ static const char error_string[SYSTEM_TX_BUF_LEN] = "--- ERROR --- \r\n\0";
 
 /********************** external data declaration ****************************/
 task_system_mode_t g_task_system_mode;
+extern flash_storage_config_t g_flash_storage;
 
 /********************** private functions definition  ************************/
 
@@ -140,6 +137,8 @@ void task_system_init(void *parameters)
 
 	task_system_set_mode(NORMAL);
 
+	flash_user_load(&g_flash_storage);
+
 	for (index = 0; SYSTEM_DTA_QTY > index; index++)
 	{
 		/* Update Task System Data Pointer */
@@ -147,22 +146,16 @@ void task_system_init(void *parameters)
 
 		/* Init & Print out: Task execution FSM */
 		state = ST_SYS_IDLE;
+		event.id = EV_SYS_IDLE; event.data = NULL;
+		p_task_system_dta->event = event;
 		p_task_system_dta->state = state;
 
-		event.id = EV_SYS_IDLE,
-		event.data = NULL;
-		p_task_system_dta->event = event;
-
-		p_task_system_dta->period_actuator_tx = SYSTEM_DEFAULT_PERIOD;
 		p_task_system_dta->temperatura 		  = 0;
 		p_task_system_dta->humedad 			  = 0;
 		p_task_system_dta->gas     			  = 0;
 		p_task_system_dta->co2 				  = 0;
-		p_task_system_dta->variable_control   = &(p_task_system_dta->SYSTEM_DEFAULT_CONTROL_VAR);
-		p_task_system_dta->umbral   		  = SYSTEM_DEFAULT_UMBRAL;
 		p_task_system_dta->umbral_superado 	  = false;
 		p_task_system_dta->ble_connected 	  = false;
-
 
 		b_event = false;
 		p_task_system_dta->flag = b_event;
@@ -260,7 +253,7 @@ void task_system_normal_statechart(void)
 	{
 		case ST_SYS_IDLE:
 			p_task_system_dta->state = ST_SYS_SENSING;
-			p_task_system_dta->tick = p_task_system_dta->period_actuator_tx;
+			p_task_system_dta->tick = g_flash_storage.period_actuator_tx;
 			put_event_task_actuator_led(EV_LED_ON, ID_LED_VERDE);
 			break;
 
@@ -273,7 +266,7 @@ void task_system_normal_statechart(void)
 
 			if ( p_task_system_dta->tick-- == 0 )
 			{
-				p_task_system_dta->tick = p_task_system_dta->period_actuator_tx;
+				p_task_system_dta->tick = g_flash_storage.period_actuator_tx;
 
 				if ( p_task_system_dta->ble_connected )
 				{
@@ -289,12 +282,12 @@ void task_system_normal_statechart(void)
 
 			}
 
-			if ( *(p_task_system_dta->variable_control) >= p_task_system_dta->umbral && !p_task_system_dta->umbral_superado) {
+			if ( *(g_flash_storage.variable_control) >= g_flash_storage.umbral && !p_task_system_dta->umbral_superado) {
 				put_event_task_actuator_led(EV_LED_ON, ID_LED_ROJO);
 				put_event_task_actuator_led(EV_LED_ON, ID_BUZZER);
 				p_task_system_dta->umbral_superado = true;
 			}
-			if ( p_task_system_dta->umbral_superado && *(p_task_system_dta->variable_control) < p_task_system_dta->umbral ) {
+			if ( p_task_system_dta->umbral_superado && *(g_flash_storage.variable_control) < g_flash_storage.umbral ) {
 				p_task_system_dta->umbral_superado = false;
 				put_event_task_actuator_led(EV_LED_OFF, ID_LED_ROJO);
 				put_event_task_actuator_led(EV_LED_OFF, ID_BUZZER);

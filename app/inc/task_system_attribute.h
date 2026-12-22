@@ -42,6 +42,9 @@ extern "C" {
 
 /********************** inclusions *******************************************/
 #include "hm10.h"
+#include "sht30.h"
+#include "mq.h"
+#include "flash_storage.h"
 
 /********************** macros ***********************************************/
 #define SYSTEM_DEFAULT_PERIOD 2000
@@ -50,6 +53,10 @@ extern "C" {
 #define SYSTEM_TX_BUF_LEN HM10_BUFFER_LEN_TX
 
 /********************** typedef **********************************************/
+/* Modes to excite Task System */
+typedef enum task_system_mode {NORMAL, SETUP, FALLA} task_system_mode_t;
+
+#define SYSTEM_DTA_QTY	3
 /* Events to excite Task System */
 typedef enum task_system_ev_id {EV_SYS_IDLE,
 							 EV_SYS_GAS_INFO,
@@ -81,17 +88,15 @@ typedef struct
 	bool				flag;
 
 	bool 				ble_connected;
-	uint32_t			period_actuator_tx;
-	uint32_t			umbral;
-	float 				*variable_control;
-
 	bool 				umbral_superado;
+
 	float 				temperatura;
 	float				humedad;
 	float				gas;
 	float	 			co2;
 
-	char 				tx_buf[SYSTEM_TX_BUF_LEN];
+	flash_storage_config_t config;
+	char 				   tx_buf[SYSTEM_TX_BUF_LEN];
 } task_system_dta_t;
 
 /********************** external data declaration ****************************/
