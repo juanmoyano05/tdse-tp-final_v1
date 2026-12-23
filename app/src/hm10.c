@@ -57,17 +57,38 @@ void HM10_TxCpltCallback(UART_HandleTypeDef *huart, HM10_handle_t *handle) {
 	}
 }
 
+static const uint8_t HM10_RX_HEADER[4] = { 'C', 'O', 'M', '|' };
+
 void HM10_RxCpltCallback(UART_HandleTypeDef *huart, HM10_handle_t *handle) {
-    if ( huart == handle->huart ) { // is called when receive one byte
-    	if ( ++handle->rx_bytes_received == HM10_COMMAND_LEN_RX ) {
-    		handle->rx_bytes_received = 0;
-        	handle->receive_complete = true;
-    	} else {
-    		// rearmar la interrupcion para el proximo byte
-    		HAL_UART_Receive_IT( handle->huart, &(handle->rx_buf[handle->rx_bytes_received]), 1 );
-    	}
+    if (huart == handle->huart) {
+        uint8_t idx = handle->rx_bytes_received;
+        uint8_t b   = handle->rx_buf[idx];
+
+        if (idx < 4u) {
+            if (b == HM10_RX_HEADER[idx]) {
+                handle->rx_bytes_received = idx + 1u;
+            } else if (b == HM10_RX_HEADER[0]) {
+                /* Si llegÃ³ una 'C' suelta justo antes de "COM|" */
+                handle->rx_buf[0] = b;
+                handle->rx_bytes_received = 1u;
+            } else {
+                /* Descarta 0x00, espacios, \r, \n o basura del HM-10 */
+                handle->rx_bytes_received = 0u;
+            }
+            HAL_UART_Receive_IT(handle->huart, &(handle->rx_buf[handle->rx_bytes_received]), 1);
+            return;
+        }
+
+        handle->rx_bytes_received = idx + 1u;
+        if (handle->rx_bytes_received >= HM10_COMMAND_LEN_RX) {
+            handle->rx_bytes_received = 0u;
+            handle->receive_complete = true;
+        } else {
+            HAL_UART_Receive_IT(handle->huart, &(handle->rx_buf[handle->rx_bytes_received]), 1);
+        }
     }
 }
+
 
 void HM10_ErrorCallback(UART_HandleTypeDef *huart, HM10_handle_t *handle) {
 	if ( huart == handle->huart ) {
